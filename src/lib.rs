@@ -1,36 +1,18 @@
-// The README is the crate documentation, so its usage example runs as a doc test.
 #![doc = include_str!("../README.md")]
 #![warn(missing_docs)]
 
-use std::fmt;
+/// Terminal application state and rendering.
+pub mod app;
+/// Command-line entry point.
+pub mod cli;
+/// JSON export of a scan tree.
+pub mod exporter;
+/// Filesystem scanning.
+pub mod scanner;
+/// Human-readable size formatting and name escaping.
+pub mod units;
 
-/// Why an input was rejected.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum Error {
-    /// The input is empty or holds only whitespace.
-    Blank,
-}
-
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Blank => f.write_str("input is blank"),
-        }
-    }
-}
-
-impl std::error::Error for Error {}
-
-/// Trims surrounding whitespace and lower-cases the text.
-///
-/// # Errors
-///
-/// Returns [`Error::Blank`] when nothing is left after trimming, instead of an empty string.
-pub fn normalize(input: &str) -> Result<String, Error> {
-    let trimmed = input.trim();
-    if trimmed.is_empty() {
-        return Err(Error::Blank);
-    }
-    Ok(trimmed.to_lowercase())
-}
+pub use app::{App, Key};
+pub use exporter::export_json;
+pub use scanner::{Node, ScanIssue, ScanOptions, Tree, scan};
+pub use units::{escape_name, format_size};
