@@ -87,14 +87,15 @@ pub fn scan(root: &Path, options: ScanOptions) -> io::Result<Tree> {
 }
 
 #[cfg(unix)]
-fn device_id(metadata: &fs::Metadata) -> Option<u64> {
+fn device_id(metadata: &fs::Metadata) -> u64 {
     use std::os::unix::fs::MetadataExt;
-    Some(metadata.dev())
+    metadata.dev()
 }
 
+/// Filesystem boundaries are only detected on Unix, so every entry shares one identifier here.
 #[cfg(not(unix))]
-fn device_id(_metadata: &fs::Metadata) -> Option<u64> {
-    None
+fn device_id(_metadata: &fs::Metadata) -> u64 {
+    0
 }
 
 #[cfg(unix)]
@@ -136,7 +137,7 @@ fn collect_entries(
     path: &Path,
     listing: fs::ReadDir,
     options: ScanOptions,
-    root_dev: Option<u64>,
+    root_dev: u64,
     hardlinks: &Mutex<HashSet<(u64, u64)>>,
     issues: &Mutex<Vec<ScanIssue>>,
 ) -> (u64, u64, Vec<(PathBuf, String)>) {
@@ -173,10 +174,7 @@ fn collect_entries(
             Err(_) => continue,
         };
         if file_type.is_dir() {
-            if options.stay_on_filesystem
-                && let (Some(root), Some(dev)) = (root_dev, device_id(&metadata))
-                && root != dev
-            {
+            if options.stay_on_filesystem && root_dev != device_id(&metadata) {
                 continue;
             }
             let child_name = entry.file_name().to_string_lossy().into_owned();
@@ -193,7 +191,7 @@ fn walk_dir(
     path: &Path,
     name: String,
     options: ScanOptions,
-    root_dev: Option<u64>,
+    root_dev: u64,
     hardlinks: &Mutex<HashSet<(u64, u64)>>,
     issues: &Mutex<Vec<ScanIssue>>,
 ) -> io::Result<Option<Node>> {
