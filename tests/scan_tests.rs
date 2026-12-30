@@ -36,14 +36,14 @@ fn scan_returns_tree_with_sizes_and_order() {
 #[cfg(unix)]
 #[test]
 fn hard_links_count_once_and_symbolic_links_are_not_followed() {
-    use std::os::unix::fs::{hard_link, symlink};
+    use std::os::unix::fs::symlink;
 
     let tmp = TempDir::new().unwrap();
     let root = tmp.path();
     let file = root.join("file.txt");
     fs::write(&file, b"hello").unwrap();
     let hard = root.join("hard.txt");
-    hard_link(&file, &hard).unwrap();
+    fs::hard_link(&file, &hard).unwrap();
     let sym = root.join("sym.txt");
     symlink(&file, &sym).unwrap();
 
