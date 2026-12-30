@@ -1,46 +1,65 @@
-# disk-usage-tui
+# trysac-disk-usage-tui
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![CI](https://github.com/Trysac/u718-disk-usage-tui/actions/workflows/ci.yml/badge.svg)](https://github.com/Trysac/u718-disk-usage-tui/actions/workflows/ci.yml)
+A terminal-based disk usage analyzer written in Rust. It scans directories in parallel, counts hard links once, does not follow symbolic links, and provides an interactive TUI for exploration, along with a JSON export option.
 
-Scans folders in parallel and shows disk use in a terminal interface with navigation, filters, hard link counting and JSON export
+## Features
 
-## Problem
+- Parallel directory scanning
+- Hard link counting (Unix only)
+- Symbolic links are never followed
+- Optional file system boundary enforcement (`stay_on_filesystem`, Unix only; no effect on other platforms, and crossing devices is not covered by tests)
+- Interactive TUI with navigation, filtering, sorting, and size formatting
+- JSON export
+- Control character escaping to prevent terminal injection
 
-Describe in two or three sentences the concrete problem this utility solves, who hits it, and what
-they do today without it. Replace this paragraph when the first real feature lands.
+## Installation
 
-## Install
+Since the crate is not published yet, install directly from the repository:
 
 ```sh
-cargo add trysac-disk-usage-tui --git https://github.com/Trysac/u718-disk-usage-tui
+git clone <repository-url>
+cd trysac-disk-usage-tui
+cargo install --path .
 ```
 
-Requires Rust 1.88 or newer. No dependencies outside the standard library.
+This installs the `trysac-disk-usage-tui` binary.
 
 ## Usage
 
-```rust
-use disk_usage_tui::{Error, normalize};
+### Interactive TUI
 
-// normalize trims surrounding whitespace and lower-cases the text.
-assert_eq!(normalize("  Hello World ").as_deref(), Ok("hello world"));
-
-// Blank input is rejected explicitly instead of returning an empty string.
-assert_eq!(disk_usage_tui::normalize("   "), Err(Error::Blank));
+```sh
+trysac-disk-usage-tui /path/to/scan
 ```
 
-## Documentation
+Use arrow keys to navigate, `Enter` to open a folder, `Backspace` to go up, `s` to toggle sort order, `/` to filter, and `q` to quit.
 
-- [Architecture](docs/ARCHITECTURE.md) and [decisions](docs/decisions/)
-- [Testing](docs/TESTING.md) and [security](docs/SECURITY.md)
-- [Project record](docs/PROJECT.md) and [stack](docs/STACK.md)
-- [Changelog](CHANGELOG.md) and [contributing guide](CONTRIBUTING.md)
+### JSON Export
+
+```sh
+trysac-disk-usage-tui /path/to/scan --export json
+```
+
+This outputs a JSON tree with `path`, `size`, and `children` fields.
+
+### Library
+
+```rust
+use disk_usage_tui::{scan, ScanOptions};
+
+let tree = scan(std::path::Path::new("."), ScanOptions::default())?;
+println!("Total size: {}", disk_usage_tui::format_size(tree.root.apparent_size, false));
+# Ok::<(), std::io::Error>(())
+```
 
 ## How to verify
 
-Run `make ci` from the repository root. It runs the same gate as the factory and CI, and it must pass before a pull request.
+Run the full test suite:
 
-## License
+```sh
+cargo test
+```
 
-[MIT](LICENSE) (c) 2026 Miguel Gomez
+The test coverage includes unit tests, property-based tests, and integration tests that exercise the CLI.
+
+The terminal loop itself has not been checked by hand on a real terminal; it is covered only by `TestBackend` tests. See `docs/ARCHITECTURE.md` for design details.
