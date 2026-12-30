@@ -171,6 +171,24 @@ fn unreadable_entry_is_skipped_and_scan_continues() {
 }
 
 #[test]
+fn wide_nested_tree_counts_every_file() {
+    let tmp = TempDir::new().unwrap();
+    for outer in 0..40 {
+        for inner in 0..10 {
+            let dir = tmp.path().join(format!("d{outer}/s{inner}"));
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("f.bin"), b"abc").unwrap();
+        }
+    }
+
+    let tree = scan(tmp.path(), ScanOptions::default()).unwrap();
+    assert_eq!(tree.issues, vec![]);
+    assert_eq!(tree.root.file_count, 400);
+    assert_eq!(tree.root.apparent_size, 1200);
+    assert_eq!(tree.root.children.len(), 40);
+}
+
+#[test]
 fn denied_issue_displays_its_path() {
     let issue = disk_usage_tui::ScanIssue::Denied(std::path::PathBuf::from("/secret"));
     assert_eq!(issue.to_string(), "permission denied: /secret");

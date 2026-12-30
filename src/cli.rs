@@ -152,11 +152,13 @@ fn read_key() -> io::Result<Key> {
 }
 
 fn key_from_event(event: &crossterm::event::Event) -> Option<Key> {
-    use crossterm::event::Event;
-    if let Event::Key(key_event) = event {
-        key_from_code(key_event.code)
-    } else {
-        None
+    use crossterm::event::{Event, KeyEventKind};
+    match event {
+        // Windows also reports key releases; acting on them would run every command twice.
+        Event::Key(key_event) if key_event.kind != KeyEventKind::Release => {
+            key_from_code(key_event.code)
+        }
+        _ => None,
     }
 }
 
@@ -180,7 +182,7 @@ fn event_loop<B: ratatui::backend::Backend>(
 mod tests {
     use super::*;
     use crate::scanner::{Node, Tree};
-    use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
+    use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
     use ratatui::{Terminal, backend::TestBackend};
     use std::cell::RefCell;
     use std::path::PathBuf;
@@ -432,6 +434,12 @@ mod tests {
     fn key_from_event_maps_keys_and_ignores_other_events() {
         let key_event = Event::Key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE));
         assert_eq!(key_from_event(&key_event), Some(Key::Char('x')));
+        let release = Event::Key(KeyEvent::new_with_kind(
+            KeyCode::Char('x'),
+            KeyModifiers::NONE,
+            KeyEventKind::Release,
+        ));
+        assert_eq!(key_from_event(&release), None);
         let resize = Event::Resize(10, 10);
         assert_eq!(key_from_event(&resize), None);
     }

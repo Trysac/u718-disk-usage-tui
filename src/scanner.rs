@@ -66,6 +66,8 @@ pub fn scan(root: &Path, options: ScanOptions) -> io::Result<Tree> {
     let root_dev = device_id(&metadata);
     let hardlinks = Mutex::new(HashSet::new());
     let issues = Mutex::new(Vec::new());
+    let free_workers =
+        Mutex::new(std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get));
     let root_name = root
         .file_name()
         .unwrap_or_default()
@@ -78,6 +80,7 @@ pub fn scan(root: &Path, options: ScanOptions) -> io::Result<Tree> {
         root_dev,
         &hardlinks,
         &issues,
+        &free_workers,
     )?
     .unwrap_or_else(|| empty_node(root, root_name));
     Ok(Tree {
@@ -114,6 +117,27 @@ fn file_counts_once(metadata: &fs::Metadata, hardlinks: &Mutex<HashSet<(u64, u64
 #[cfg(not(unix))]
 fn file_counts_once(_metadata: &fs::Metadata, _hardlinks: &Mutex<HashSet<(u64, u64)>>) -> bool {
     true
+}
+
+/// Takes one of the free worker threads, or returns false when all are busy.
+///
+/// The limit keeps wide trees from starting one thread per directory.
+fn take_worker(free_workers: &Mutex<usize>) -> bool {
+    let mut free = free_workers
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(left) = free.checked_sub(1) {
+        *free = left;
+        true
+    } else {
+        false
+    }
+}
+
+fn release_worker(free_workers: &Mutex<usize>) {
+    *free_workers
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) += 1;
 }
 
 fn record_denied(issues: &Mutex<Vec<ScanIssue>>, path: PathBuf) {
@@ -194,6 +218,7 @@ fn walk_dir(
     root_dev: u64,
     hardlinks: &Mutex<HashSet<(u64, u64)>>,
     issues: &Mutex<Vec<ScanIssue>>,
+    free_workers: &Mutex<usize>,
 ) -> io::Result<Option<Node>> {
     let listing = match fs::read_dir(path) {
         Ok(entries) => entries,
@@ -207,12 +232,11 @@ fn walk_dir(
     let (mut size_sum, mut file_count, subdirs) =
         collect_entries(path, listing, options, root_dev, hardlinks, issues);
 
-    let scanned_children: Vec<Node> = if subdirs.is_empty() {
-        Vec::new()
-    } else if subdirs.len() == 1 {
-        subdirs
-            .into_iter()
-            .filter_map(|(child_path, child_name)| {
+    let mut scanned_children: Vec<Node> = Vec::with_capacity(subdirs.len());
+    std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for (child_path, child_name) in subdirs {
+            let walk_child = move || {
                 walk_dir(
                     &child_path,
                     child_name,
@@ -220,36 +244,25 @@ fn walk_dir(
                     root_dev,
                     hardlinks,
                     issues,
+                    free_workers,
                 )
                 .ok()
                 .flatten()
-            })
-            .collect()
-    } else {
-        std::thread::scope(|scope| {
-            let handles: Vec<_> = subdirs
-                .into_iter()
-                .map(|(child_path, child_name)| {
-                    scope.spawn(move || {
-                        walk_dir(
-                            &child_path,
-                            child_name,
-                            options,
-                            root_dev,
-                            hardlinks,
-                            issues,
-                        )
-                        .ok()
-                        .flatten()
-                    })
-                })
-                .collect();
-            handles
-                .into_iter()
-                .filter_map(|handle| handle.join().ok().flatten())
-                .collect()
-        })
-    };
+            };
+            if take_worker(free_workers) {
+                handles.push(scope.spawn(move || {
+                    let node = walk_child();
+                    release_worker(free_workers);
+                    node
+                }));
+            } else {
+                scanned_children.extend(walk_child());
+            }
+        }
+        for handle in handles {
+            scanned_children.extend(handle.join().ok().flatten());
+        }
+    });
 
     let mut children = Vec::with_capacity(scanned_children.len());
     for child in scanned_children {
@@ -271,4 +284,18 @@ fn walk_dir(
         file_count,
         children,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn workers_are_limited_and_reusable() {
+        let free = Mutex::new(1);
+        assert!(take_worker(&free));
+        assert!(!take_worker(&free));
+        release_worker(&free);
+        assert!(take_worker(&free));
+    }
 }

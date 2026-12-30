@@ -14,10 +14,10 @@ The crate consists of several modules:
 
 ## Design Decisions
 
-- **Parallel scanning**: The scan implementation uses a recursive walk but does not spawn threads; it is sequential. The spec mentioned parallel scanning, but this is a simplification for clarity and testability. (See ADR-001)
+- **Parallel scanning**: The scan is a recursive walk. A subdirectory runs on its own thread while a worker is free (the limit is `available_parallelism`), otherwise the current thread scans it. The limit keeps wide trees from starting one thread per directory. (See decision 0003)
 - **Hard link counting**: On Unix systems, hard links are detected via (device, inode) pairs; files with more than one link are counted only once.
 - **Symbolic links**: Never followed; they are ignored entirely.
-- **Stay on filesystem**: If `stay_on_filesystem` is true and the device ID of a subdirectory differs from the root device, that subdirectory is skipped. This applies only on Unix; on other platforms the device ID is `None` and the option has no effect. No test covers skipping a different device.
+- **Stay on filesystem**: If `stay_on_filesystem` is true and the device ID of a subdirectory differs from the root device, that subdirectory is skipped. This applies only on Unix; on other platforms every entry has the same device ID and the option has no effect. No test covers skipping a different device.
 - **Permission denied**: A directory that cannot be read due to permission denied is recorded as a `ScanIssue::Denied` and skipped, allowing the scan to continue.
 - **TUI**: The `App` struct maintains the navigation state and renders using `ratatui`. Input is mapped from `crossterm` events to a custom `Key` enum, keeping the application logic independent of the terminal backend.
 - **Control character escaping**: File and directory names are escaped using `escape_name` to prevent terminal escape sequences from affecting the display.
